@@ -23,7 +23,7 @@ job_bottom=bottom.txt       # This makes reference to a text file that is append
 
 This particular example is run as:
 ```
-amber2gaussian.stable.py NMA.prmtop NMA.inpcrd input.in
+amber2gaussian.py NMA.prmtop NMA.inpcrd input.in
 ```
 
 # Options
