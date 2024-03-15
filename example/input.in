@@ -1,0 +1,5 @@
+mask=@*
+high_level_mask=:1,2
+job_type=oniom
+job_top=top.txt
+job_bottom=bottom.txt

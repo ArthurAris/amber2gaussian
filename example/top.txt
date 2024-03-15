@@ -1,0 +1,8 @@
+%mem=12000MB
+%NProc=8
+%nosave
+# oniom(B3LYP/6-31G*:AMBER=softfirst)=EmbedCharge geom=connectivity
+
+AMBER -> QM/MM
+
+0 1 0 1 0 1
