@@ -1,6 +1,9 @@
 # amber2gaussian
 A tool to convert AMBER trajectories into Gaussian inputs.
 
+# Installation
+It requires Python3 and `ParmEd` (`pip install ParmEd`).
+
 # Usage
 ```
 amber2gaussian.py [topology] [trajectory] [input file]
