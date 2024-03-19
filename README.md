@@ -13,7 +13,7 @@ amber2gaussian.py [topology] [trajectory] [input file] -o [output] -p [parameter
 
 The three flags are optional. `Output` sets the name of the created file (to be used as Gaussian input). The format is `<output>.<jobtype>.<frame>.gjf`. Default value for `output` is `amber2gaussian`.
 
-A `Parameters file` can be indicated, containing [molecular mechanics](https://gaussian.com/mm/) parameters. If not given, the program extracts the parameters from the topology file.
+A `parameters file` can be indicated, containing [molecular mechanics](https://gaussian.com/mm/) parameters. If not given, the program extracts the parameters from the topology file.
 
 The `number of frames` flag determines how many frames of the trajectory will be processed (default value: all frames in the trajectory). For example, setting `-f 10` will produce 10 Gaussian input files, using the first 10 structures in the trajectory.
 
