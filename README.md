@@ -2,7 +2,7 @@
 A tool to convert AMBER trajectories into Gaussian inputs.
 
 # Installation
-It requires Python3 and `ParmEd` (`pip install ParmEd`).
+It requires Python3 and `ParmEd` (`pip install ParmEd`). For convenience, `amber2gaussian.py` should be added to `$PATH`.
 
 # Usage
 ```
