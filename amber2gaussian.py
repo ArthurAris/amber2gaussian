@@ -5,32 +5,6 @@
     Funding from the EU through the I2: ICIQ Impulsion programme is gratefully acknowledged.
 
 """
-# To test:
-# - Save files to current directory instead of that of the prmtop
-# is sanitize_name necessary?
-
-# To do:
-# all paths should be given from CLI
-# Check extra spaces in prints
-# Export pdb & xyz
-# Apply type conversion before
-# "\n" in amber2gaussian.log
-# - Improve water selection algorithm
-# - Seg fault when file order wrong
-# - Improve distance to capping
-# - Check input files actually exist
-# - Take all information (including route section) from input file
-# - "C": "H4" problem. Read "capping_type"
-# - Check whether parm corresponds to coordinates
-# - Option to save parameters in external file [do it for first iteration]
-# - Add error catching
-# Sanitize input so that ints or strings are type-checked
-# even spacing in parameters section
-# User should be warned when link_data is not available
-# Notice of the ~125 frames bug in parmed
-# What happens when capping atom is connected to more than one frag?
-# bottom.txt / TIP3P
-# >>> sort parameters section (to ensure diff works)
 
 import fileinput
 import sys
