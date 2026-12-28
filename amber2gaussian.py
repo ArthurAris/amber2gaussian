@@ -10,6 +10,7 @@ import fileinput
 import sys
 import argparse
 import datetime
+from pathlib import Path
 import parmed as pmd
 from elementnames import ElementName
 
@@ -28,7 +29,11 @@ def parse_args():
                          Default: <topfile>.<jobtype>.<frame>.gjf')
     parser.add_argument('-p', '--param_file', help='External file containing the MM parameters.')
     parser.add_argument('-f', '--frames', type=int, help='Maximum number of frames to process.')
-    return parser.parse_args()
+    args = parser.parse_args()
+    for filename in (args.topfile, args.coordfile, args.inputfile, args.param_file or None):
+        if filename is not None and not Path(filename).is_file():
+            parser.error(f"Input path is not a file: {filename}")
+    return args
 
 
 def parse_input_file(file):
