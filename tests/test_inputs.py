@@ -16,8 +16,15 @@ class InputFilesTest(unittest.TestCase):
             with self.subTest(index=index):
                 self.assert_invalid(args)
 
-    def test_parameter_file_cannot_be_a_directory(self):
-        self.assert_invalid([__file__] * 3 + ["-p", str(Path(__file__).parent)])
+    def test_missing_parameter_file_only_warns(self):
+        missing = str(Path(__file__).with_name("missing.prm"))
+        for param_file, warns in ((missing, True), (__file__, False), ("", False)):
+            args = ["amber2gaussian"] + [__file__] * 3 + ["-p", param_file]
+            error = io.StringIO()
+            with self.subTest(param_file=param_file):
+                with patch.object(sys, "argv", args), redirect_stderr(error):
+                    self.assertEqual(parse_args().param_file, param_file)
+                self.assertEqual("Warning" in error.getvalue(), warns)
 
     def assert_invalid(self, args):
         error = io.StringIO()
