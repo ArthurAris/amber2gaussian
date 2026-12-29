@@ -20,6 +20,8 @@ The `number of frames` flag determines how many frames of the trajectory will be
 
 # Options
 
+Each line of the input file sets one option, as `option=value`. Anything after a `#` is a comment, if the `#` is at the start of the line or follows a space.
+
 - The option `job_type` can take the following values: `oniom` (default), `eet`, or `regular`. These reference the type of Gaussian calculation to be performed.
 - Atom selection is performed through the `mask` option, using Amber's [atom mask selection syntax](https://amberhub.chpc.utah.edu/atom-mask-selection-syntax/). Default value is `@*`.
 - If `job_type` is `oniom`, the option `high_level_mask` defines which atoms go into the high level Gaussian layer (the remaining atoms go into the low level layer). If `job_type` is `eet` or `regular`, this option defines which atoms are included in the calculation. Default value is `@*`.
