@@ -7,6 +7,7 @@
 """
 
 import fileinput
+import re
 import sys
 import argparse
 import datetime
@@ -41,23 +42,33 @@ def parse_args():
     return args
 
 
-def parse_input_file(file):
+def check_job_file(options, key):
+    """ Stops the program if a file needed for the job was not given or does not exist """
+    if key not in options:
+        sys.exit(f"A filename must be given for \"{key}\". Program stopped.")
+    if not Path(options[key]).is_file():
+        sys.exit(f"The file given for \"{key}\" was not found: {options[key]}. Program stopped.")
+
+
+def parse_input_file(file, param_file=None):
     """ Function to parse the input file with user options."""
     with open(file) as inp_file:
-        data = inp_file.readlines()
         opts = {}
 
-        for inp_line in data:
+        for inp_line in inp_file:
+            # Remove comments. The # must be at the start or after a space, so
+            # that it can still be used in filenames
+            inp_line = re.sub(r"(^|\s)#.*", "", inp_line)
+
             # parse input, assign values to variables
-            inp_line = inp_line.split("=")
+            key, separator, value = inp_line.partition("=")
 
-            if len(inp_line) == 2:
-                key, value = inp_line[0], inp_line[1]
-                key = key.strip().lower()
+            if separator:
+                key, value = key.strip().lower(), value.strip()
 
-                if "mask" not in key and key != "waters_from":
-                    # Sanitize non-mask inputs
-                    value = value.strip().lower()
+                # The case matters in masks and filenames
+                if "mask" not in key and key not in ("waters_from", "job_top", "job_bottom"):
+                    value = value.lower()
 
                 opts[key] = value
 
@@ -78,46 +89,44 @@ def parse_input_file(file):
     opts["freeze_capping"] = opts["freeze_capping"] in ['true', '1', True]
     opts["use_charges"] = opts["use_charges"] in ['true', '1', True]
 
-    assert "job_top" in opts, "A filename must be given for the top file."
-
     if "n_waters" in opts:
         if not opts["n_waters"].isdecimal():
             sys.exit("The number of water molecules (\"n_waters\") must be a "
                      "non-negative integer. Program stopped.")
         opts["n_waters"] = int(opts["n_waters"])
 
-    assert opts["job_type"] in ["oniom", "eet", "regular"], "Job type must be either \
-                                                             ONIOM, EET, or regular."
+    if opts["job_type"] not in ["oniom", "eet", "regular"]:
+        sys.exit("Job type must be either ONIOM, EET, or regular. Program stopped.")
+
+    check_job_file(opts, "job_top")
+    # job_bottom is only used when writing the MM parameters
+    if opts["job_type"] == "oniom" and param_file is None:
+        check_job_file(opts, "job_bottom")
 
     if opts["job_type"] == "eet":
-        assert "fragments" in opts, "An EET calculation has been requested, \
-            but the number of fragments (\"fragments\") has not been defined.\
-            Program stopped."
+        if "fragments" not in opts:
+            sys.exit("An EET calculation has been requested, but the number of fragments "
+                     "(\"fragments\") has not been defined. Program stopped.")
 
         try:
             opts["fragments"] = int(opts["fragments"])
-        except TypeError:
-            print("The number of \
-            fragments (\"fragments\") is not valid. Program stopped.")
-            sys.exit()
+        except ValueError:
+            sys.exit("The number of fragments (\"fragments\") is not valid. Program stopped.")
 
-        assert opts["fragments"] > 0 and opts["fragments"] <= 30, "The\
-            number of fragments (\"fragments\") must be between 1 and \
-            30. Program stopped."
+        if not 1 <= opts["fragments"] <= 30:
+            sys.exit("The number of fragments (\"fragments\") must be between 1 and 30. "
+                     "Program stopped.")
 
         for frag in range(1, opts["fragments"] + 1):
             if f"fragment{frag}_mask" not in opts:
-                print(f'An EET calculation has been requested, but the mask \
-                      defining fragment {frag} ("fragment{frag}_mask") has not been defined. \
-                      Program stopped.')
-                sys.exit()
+                sys.exit("An EET calculation has been requested, but the mask defining "
+                         f"fragment {frag} (\"fragment{frag}_mask\") has not been defined. "
+                         "Program stopped.")
 
             if frag == 1:
                 opts["high_level_mask"] = opts[f"fragment{frag}_mask"]
             else:
                 opts["high_level_mask"] += "|" + opts[f"fragment{frag}_mask"]
-
-    #opts["job_bottom"] = "bottom_short.txt" # !!!
 
     return opts
 
@@ -130,7 +139,7 @@ def closest_waters(parm, options):
     coordinates = parm.coordinates
     reference = list(pmd.amber.mask.AmberMask(parm, options["waters_from"]).Selected())
     if not reference:
-        sys.exit(f"The waters_from mask ({options['waters_from'].strip()}) "
+        sys.exit(f"The waters_from mask ({options['waters_from']}) "
                  "does not match any atoms. Program stopped.")
 
     waters = [residue for residue in parm.residues if residue.name == "WAT"]
@@ -244,10 +253,7 @@ def load_trajectory(coordfile):
     try:
         return pmd.load_file(coordfile)
     except FileNotFoundError as error:  # except FileNotFoundError as error
-        print("A problem occured while loading the trajectory. \
-              Program stopped.")
-        print(error)
-        sys.exit()
+        sys.exit(f"A problem occured while loading the trajectory. Program stopped.\n{error}")
 
 
 def append_to_file(output_file, lines):
@@ -630,7 +636,7 @@ def main():
         # Default output file uses topfile name (but current path)
         args.output = "amber2gaussian"
 
-    options = parse_input_file(args.inputfile)
+    options = parse_input_file(args.inputfile, args.param_file)
 
     trajectory = load_trajectory(args.coordfile)
 

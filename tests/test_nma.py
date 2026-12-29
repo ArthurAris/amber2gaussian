@@ -398,17 +398,88 @@ class FramesAndFilesTest(NMATestCase):
         log = (self.dir / "amber2gaussian.log").read_text()
         self.assertEqual(log.count("NMA.prmtop NMA.inpcrd job.in"), 2)
 
+
+class InputParsingTest(NMATestCase):
+    def assert_rejected(self, message, *extra):
+        """The job must stop with a clear error, before writing any output"""
+        result = self.execute(*extra)
+        self.assert_clean_error(result)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(list(self.dir.glob("*.gjf")), [])
+
+    def test_readme_example(self):
+        readme = (ROOT / "README.md").read_text()
+        example = re.search(r"example input file is as follows:\s+```\n(.*?)```", readme, re.S)[1]
+        self.assertIn("#", example)
+        (self.dir / "job.in").write_text(example)
+        result = self.execute("-o", "readme")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shutil.copy(EXAMPLE / "input.in", self.dir / "job.in")
+        self.assertEqual(self.execute("-o", "plain").returncode, 0)
+        self.assertEqual((self.dir / "readme.oniom.0.gjf").read_text(),
+                         (self.dir / "plain.oniom.0.gjf").read_text())
+
+    def test_comments(self):
+        plain = self.convert("mask=:1,2", "high_level_mask=:1", "print_connectivity=false")
+        commented = self.convert("# mask=:3", "  # high_level_mask=:3",
+                                 "mask=:1,2   # solute, i.e. mask=:1,2",
+                                 "high_level_mask=:1\t# ACE",
+                                 "print_connectivity=False # no table")
+        self.assertEqual(commented, plain)
+
+    def test_hash_inside_a_filename_is_not_a_comment(self):
+        (self.dir / "top#1.txt").write_text(ROUTE)
+        self.write_input("mask=:1,2", files=("job_top=top#1.txt", "job_bottom=bottom.txt"))
+        result = self.execute("-o", "out")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_filenames_keep_their_case(self):
+        (self.dir / "Route.txt").write_text(ROUTE)
+        (self.dir / "Bottom.TXT").write_text("! Extra parameters\n")
+        self.write_input("mask=:1,2", files=("job_top=Route.txt", "job_bottom=Bottom.TXT"))
+        result = self.execute("-o", "out")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("! Extra parameters\n", self.read_output())
+
+    def test_other_values_ignore_case(self):
+        self.write_input("mask=:1,2", "JOB_TYPE=ONIOM", "print_connectivity=TRUE")
+        result = self.execute("-o", "out")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_job_top_must_be_a_file(self):
+        for files, message in ((("job_bottom=bottom.txt",), "A filename must be given"),
+                               (("job_top=missing.txt", "job_bottom=bottom.txt"), "missing.txt"),
+                               (("job_top=", "job_bottom=bottom.txt"), "job_top")):
+            with self.subTest(files=files):
+                self.write_input("mask=:1,2", files=files)
+                self.assert_rejected(message)
+
+    def test_job_bottom_must_be_a_file(self):
+        for files in (("job_top=top.txt",), ("job_top=top.txt", "job_bottom=missing.txt")):
+            with self.subTest(files=files):
+                self.write_input("mask=:1,2", files=files)
+                self.assert_rejected("job_bottom")
+
+    def test_job_bottom_is_only_needed_to_write_parameters(self):
+        for job, extra in (("oniom", ("-p", "ff.prm")), ("oniom", ("-p", "")), ("regular", ())):
+            for files in (("job_top=top.txt",), ("job_top=top.txt", "job_bottom=missing.txt")):
+                with self.subTest(job=job, extra=extra, files=files):
+                    self.write_input(f"job_type={job}", "mask=:1,2", "high_level_mask=:1,2",
+                                     files=files)
+                    result = self.execute(*extra)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_invalid_options_are_rejected(self):
         for lines, message in ((["job_type=other"], "Job type must be"),
                                (["job_type=eet"], "number of fragments"),
-                               (["job_type=eet", "fragments=0"], "must be between 1")):
+                               (["job_type=eet", "fragments=abc"], "is not valid"),
+                               (["job_type=eet", "fragments=0"], "must be between 1"),
+                               (["job_type=eet", "fragments=31"], "must be between 1"),
+                               (["job_type=eet", "fragments=2", "fragment1_mask=:1"],
+                                "fragment2_mask")):
             with self.subTest(lines=lines):
                 self.write_input(*lines)
-                result = self.execute()
-                self.assertNotEqual(result.returncode, 0)
-                self.assertIn(message, result.stderr)
-        self.write_input(files=())
-        self.assertIn("A filename must be given", self.execute().stderr)
+                self.assert_rejected(message)
 
 
 class KnownBugsTest(NMATestCase):
@@ -424,42 +495,6 @@ class KnownBugsTest(NMATestCase):
         self.parm[":1-100"].save(str(self.dir / "short.inpcrd"))
         self.write_input()
         self.assert_clean_error(self.execute(crd="short.inpcrd"))
-
-    @unittest.expectedFailure
-    def test_issue_10_inline_comments(self):
-        self.convert("mask=:1,2   # solute only", "high_level_mask=:1,2")
-        self.write_input("job_type=oniom   # type of job")
-        self.assertEqual(self.execute().returncode, 0)
-
-    @unittest.expectedFailure
-    def test_issue_10_filenames_keep_their_case(self):
-        (self.dir / "Route.txt").write_text(ROUTE)
-        self.write_input("mask=:1,2", files=("job_top=Route.txt", "job_bottom=bottom.txt"))
-        self.assertEqual(self.execute().returncode, 0)
-
-    @unittest.expectedFailure
-    def test_issue_10_missing_job_top_file(self):
-        self.write_input(files=("job_top=missing.txt", "job_bottom=bottom.txt"))
-        result = self.execute()
-        self.assertEqual(list(self.dir.glob("*.gjf")), [])
-        self.assert_clean_error(result)
-
-    @unittest.expectedFailure
-    def test_issue_10_job_bottom_not_given(self):
-        self.write_input("mask=:1,2", files=("job_top=top.txt",))
-        result = self.execute()
-        self.assertEqual(list(self.dir.glob("*.gjf")), [])
-        self.assert_clean_error(result)
-
-    @unittest.expectedFailure
-    def test_issue_10_fragments_must_be_a_number(self):
-        self.write_input("job_type=eet", "fragments=abc")
-        self.assert_clean_error(self.execute())
-
-    @unittest.expectedFailure
-    def test_issue_10_missing_fragment_mask_exit_code(self):
-        self.write_input("job_type=eet", "fragments=1")
-        self.assert_clean_error(self.execute())
 
 
 if __name__ == "__main__":
