@@ -11,6 +11,7 @@ import sys
 import argparse
 import datetime
 from pathlib import Path
+import numpy as np
 import parmed as pmd
 from elementnames import ElementName
 
@@ -54,7 +55,7 @@ def parse_input_file(file):
                 key, value = inp_line[0], inp_line[1]
                 key = key.strip().lower()
 
-                if "mask" not in key:
+                if "mask" not in key and key != "waters_from":
                     # Sanitize non-mask inputs
                     value = value.strip().lower()
 
@@ -78,6 +79,12 @@ def parse_input_file(file):
     opts["use_charges"] = opts["use_charges"] in ['true', '1', True]
 
     assert "job_top" in opts, "A filename must be given for the top file."
+
+    if "n_waters" in opts:
+        if not opts["n_waters"].isdecimal():
+            sys.exit("The number of water molecules (\"n_waters\") must be a "
+                     "non-negative integer. Program stopped.")
+        opts["n_waters"] = int(opts["n_waters"])
 
     assert opts["job_type"] in ["oniom", "eet", "regular"], "Job type must be either \
                                                              ONIOM, EET, or regular."
@@ -115,39 +122,32 @@ def parse_input_file(file):
     return opts
 
 
-def get_n_waters(parm, options):
-    """Expands a distance-based mask until options['n_waters'] water molecules
-        are selected"""
-    step = 1.0  # Step, in A, in which the mask will be expanded (variable)
-    max_dist = 20.0  # Largest distance that will be tested
+def closest_waters(parm, options):
+    """ Returns the atom indices of the options['n_waters'] water molecules
+        closest to the atoms in options['waters_from'].
+        The distance to a water is that of its closest atom, without considering
+        periodic images. Ties are resolved in topology order. """
+    coordinates = parm.coordinates
+    reference = list(pmd.amber.mask.AmberMask(parm, options["waters_from"]).Selected())
+    if not reference:
+        sys.exit(f"The waters_from mask ({options['waters_from'].strip()}) "
+                 "does not match any atoms. Program stopped.")
 
-    distance = 0.0
+    waters = [residue for residue in parm.residues if residue.name == "WAT"]
+    if len(waters) < options["n_waters"]:
+        sys.exit(f"{options['n_waters']} water molecules were requested (n_waters), "
+                 f"but there are only {len(waters)} (residue name WAT). Program stopped.")
 
-    while distance < max_dist:
-        mask = f"(({options['waters_from']}<:{str(distance)})&:WAT)"
+    # Squared distance from each atom to its closest reference atom. Looping
+    # over the reference avoids storing a large matrix of distances
+    distances = np.full(len(coordinates), np.inf)
+    for position in coordinates[reference]:
+        np.minimum(distances, ((coordinates - position) ** 2).sum(axis=1), out=distances)
 
-        selected_atoms = pmd.amber.mask.AmberMask(parm, mask).Selection()
+    # sorted() is stable, so waters at the same distance keep their order
+    closest = sorted(waters, key=lambda water: min(distances[atom.idx] for atom in water.atoms))
 
-        n_selected_waters = sum(selected_atoms) / 3
-
-        if n_selected_waters == int(options["n_waters"]):
-            print(f"    Distance {distance} worked. {int(n_selected_waters)} water molecules selected.")
-            return f"|{mask}"
-        else:
-            print(f"    Distance {distance} didn't work. Target water molecules: {options['n_waters']}. Selected: {int(n_selected_waters)}.")
-
-            if n_selected_waters > int(options["n_waters"]):
-                # If we went over the target number, step back and decrease
-                # the step size
-                distance = round(distance - step, 5)
-                step = step / 2
-                distance = round(distance + step, 5)
-            else:
-                distance = round(distance + step, 5)
-
-    # If options['n_waters'] was not reached before the limit, just return an
-    # empty string
-    return ""
+    return [atom.idx for water in closest[:options["n_waters"]] for atom in water.atoms]
 
 
 def format_coord(coord):
@@ -557,18 +557,17 @@ def process_frame(parm, output_file, options, param_file):
     """ Writes the Gaussian input for one frame """
     job_type = options["job_type"]
 
-    # This avoids problems when the masked atoms change through frames
-    high_level_mask = options["high_level_mask"]
-
-    if "n_waters" in options and "waters_from" in options:
-        high_level_mask += get_n_waters(parm, options)
-
     # Select all atoms matching mask
     # A list is needed to iterate more than once
     atoms_list = list(pmd.amber.mask.AmberMask(parm, options["mask"]).Selected())
 
     # List of atoms in QM region
-    qm_list = pmd.amber.mask.AmberMask(parm, high_level_mask).Selection()
+    qm_list = pmd.amber.mask.AmberMask(parm, options["high_level_mask"]).Selection()
+
+    # Add the closest waters, which can change through frames
+    if "n_waters" in options and "waters_from" in options:
+        for index in closest_waters(parm, options):
+            qm_list[index] = 1
 
     # Lists of atoms in each fragment for eet calculations
     fragments_list = []
