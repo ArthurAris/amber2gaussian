@@ -10,6 +10,7 @@ import fileinput
 import sys
 import argparse
 import datetime
+from pathlib import Path
 import parmed as pmd
 from elementnames import ElementName
 
@@ -28,7 +29,15 @@ def parse_args():
                          Default: <topfile>.<jobtype>.<frame>.gjf')
     parser.add_argument('-p', '--param_file', help='External file containing the MM parameters.')
     parser.add_argument('-f', '--frames', type=int, help='Maximum number of frames to process.')
-    return parser.parse_args()
+    args = parser.parse_args()
+    for filename in (args.topfile, args.coordfile, args.inputfile):
+        if not Path(filename).is_file():
+            parser.error(f"Input path is not a file: {filename}")
+    # The parameter file is only read by Gaussian, possibly on another machine
+    if args.param_file and not Path(args.param_file).is_file():
+        print(f"Warning: parameter file not found: {args.param_file}. "
+              "It must be available when running Gaussian.", file=sys.stderr)
+    return args
 
 
 def parse_input_file(file):
