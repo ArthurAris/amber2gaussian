@@ -18,6 +18,8 @@ import numpy as np
 import parmed as pmd
 from parmed.amber import NetCDFTraj
 
+from amber2gaussian import closest_waters
+
 ROOT = Path(__file__).resolve().parent.parent
 SCRIPT = ROOT / "amber2gaussian.py"
 EXAMPLE = ROOT / "example"
@@ -299,20 +301,75 @@ class RegularAndEetTest(NMATestCase):
                          ["2"] * 6 + ["1"] * 3 + ["2"])
         self.assert_positions(atoms, [*range(6), 12, 13, 14, 6])
 
-    def test_closest_waters_are_selected(self):
-        text = self.convert("high_level_mask=:1,2", "waters_from=:1,2", "n_waters=5",
-                            job="regular")
-        solute = self.parm.coordinates[:12]
-        waters = [r for r in self.parm.residues if r.name == "WAT"]
+
+class WaterSelectionTest(NMATestCase):
+    def closest_waters(self, reference, count):
+        """Atom indices of the waters closest to the reference atoms"""
+        reference = self.parm.coordinates[list(reference)]
 
         def distance(water):
-            coords = np.array([[a.xx, a.xy, a.xz] for a in water.atoms])
-            return np.linalg.norm(coords[:, None] - solute[None], axis=-1).min()
+            coords = self.parm.coordinates[[a.idx for a in water.atoms]]
+            return np.linalg.norm(coords[:, None] - reference[None], axis=-1).min()
 
-        closest = sorted(waters, key=distance)[:5]
-        expected = sorted(a.idx for water in closest for a in water.atoms)
+        waters = [r for r in self.parm.residues if r.name == "WAT"]
+        return sorted(a.idx for water in sorted(waters, key=distance)[:count]
+                      for a in water.atoms)
+
+    def assert_selected(self, expected, *lines, **kwargs):
+        text = self.convert("high_level_mask=:1,2", *lines, job="regular", **kwargs)
         atoms, _ = self.parse_atoms(text, QM_ATOM)
         self.assert_positions(atoms, [*range(12), *expected])
+
+    def assert_rejected(self, message, *lines):
+        self.write_input("job_type=regular", "high_level_mask=:1,2", *lines)
+        result = self.execute()
+        self.assert_clean_error(result)
+        self.assertIn(message, result.stderr)
+        self.assertEqual(list(self.dir.glob("*.gjf")), [])
+
+    def test_closest_waters_are_selected(self):
+        for count in (0, 1, 5, 200):
+            with self.subTest(count=count):
+                self.assert_selected(self.closest_waters(SOLUTE, count),
+                                     "waters_from=:1,2", f"n_waters={count}")
+
+    def test_waters_in_oniom_high_level(self):
+        text = self.convert("high_level_mask=:1,2", "waters_from=:1,2", "n_waters=5")
+        atoms, _ = self.parse_atoms(text, ONIOM_ATOM)
+        high = {idx for idx, match in enumerate(atoms) if match["layer"] == "H"}
+        self.assertEqual(high, SOLUTE | set(self.closest_waters(SOLUTE, 5)))
+
+    def test_waters_at_the_same_distance(self):
+        # Residues 3-6 are waters, so they are all at distance 0 (issue #2).
+        # Ties are resolved in topology order.
+        self.assert_selected(range(12, 18), "waters_from=:3-6", "n_waters=2", timeout=5)
+
+    def test_waters_from_keeps_its_case(self):
+        names = [a.name for a in self.parm.atoms[:6]]
+        self.assert_selected(self.closest_waters([names.index("CH3")], 3),
+                             "waters_from=:1@CH3", "n_waters=3")
+
+    def test_too_few_waters_is_an_error(self):
+        self.assert_rejected("1522", "waters_from=:1,2", "n_waters=5000")
+
+    def test_empty_reference_is_an_error(self):
+        self.assert_rejected("waters_from", "waters_from=:LIG", "n_waters=2")
+
+    def test_n_waters_must_be_a_non_negative_integer(self):
+        for value in ("-1", "2.5", "abc"):
+            with self.subTest(value=value):
+                self.assert_rejected("n_waters", "waters_from=:1,2", f"n_waters={value}")
+
+    def test_four_point_waters(self):
+        structure = pmd.Structure()
+        structure.add_atom(pmd.Atom(name="C", atomic_number=6), "LIG", 1)
+        for number, x in ((2, 9.0), (3, 3.0), (4, 6.0)):
+            for name, element in (("O", 8), ("H1", 1), ("H2", 1), ("EPW", 0)):
+                structure.add_atom(pmd.Atom(name=name, atomic_number=element), "WAT", number)
+        structure.coordinates = [[0, 0, 0]] + [
+            [x, y, 0] for x in (9.0, 3.0, 6.0) for y in range(4)]
+        selected = closest_waters(structure, {"waters_from": ":LIG", "n_waters": 2})
+        self.assertEqual(sorted(selected), list(range(5, 13)))
 
 
 class FramesAndFilesTest(NMATestCase):
@@ -356,18 +413,6 @@ class FramesAndFilesTest(NMATestCase):
 
 class KnownBugsTest(NMATestCase):
     """Correct behaviour for open issues; see the note at the top of the file"""
-
-    @unittest.expectedFailure
-    def test_issue_2_water_search_finishes(self):
-        self.write_input("job_type=regular", "high_level_mask=:1,2",
-                         "waters_from=:3-6", "n_waters=2")
-        self.execute(timeout=5)
-
-    @unittest.expectedFailure
-    def test_issue_2_too_few_waters_is_an_error(self):
-        self.write_input("job_type=regular", "high_level_mask=:1,2",
-                         "waters_from=:1,2", "n_waters=5000")
-        self.assert_clean_error(self.execute())
 
     @unittest.expectedFailure
     def test_issue_3_swapped_files(self):
