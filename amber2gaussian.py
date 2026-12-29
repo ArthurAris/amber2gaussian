@@ -505,47 +505,30 @@ def improper_parameters(parm, type_conversion):
 
 def dihedral_parameters(parm, type_conversion):
     """ Returns the (sorted) proper dihedral parameters """
-    table = set()
-    phases = [0, 0, 0, 0]
-    force_constants = [0, 0, 0, 0]
+    # Multi-term dihedrals are split into several entries in the topology, so
+    # collect all the terms (phases and force constants) for each set of types
+    terms = {}
 
-    for index, dihedral in enumerate(parm.dihedrals):
+    for dihedral in parm.dihedrals:
         if dihedral.improper or not all_selected(dihedral.atom1, dihedral.atom2,
                                                  dihedral.atom3, dihedral.atom4):
             continue
 
-        term = dihedral.type.per - 1
+        atom_names = sort_dihedral_atoms(dihedral, type_conversion)
+        phases, force_constants = terms.setdefault(atom_names, ([0] * 4, [0] * 4))
 
+        term = dihedral.type.per - 1
         phases[term] = dihedral.type.phase
         force_constants[term] = dihedral.type.phi_k
 
-        atom_names = sort_dihedral_atoms(dihedral, type_conversion)
+    table = []
 
-        next_dihedral = parm.dihedrals[index + 1]
-
-        if not all_selected(next_dihedral.atom1, next_dihedral.atom2,
-                            next_dihedral.atom3, next_dihedral.atom4):
-            continue
-
-        if atom_names != sort_dihedral_atoms(next_dihedral, type_conversion):
-            # This check makes sure multi-term dihedrals are
-            # only printed when the last term is reached (i.e.
-            # when the next dihedral contains different atoms).
-            atom1, atom2, atom3, atom4 = atom_names
-
-            phases_data = (f"{phases[0]:.0f} {phases[1]:.0f} "
-                           f"{phases[2]:.0f} {phases[3]:.0f}")
-            force_constants_data = (f"{force_constants[0]:.3f} "
-                                    f"{force_constants[1]:.3f} "
-                                    f"{force_constants[2]:.3f} "
-                                    f"{force_constants[3]:.3f}")
-            table.add(f'AmbTrs "{atom1}" "{atom2}" '
-                      f'"{atom3}" "{atom4}"    {phases_data}'
-                      f'    {force_constants_data}    1.0\n')
-
-            # Clear data to make room for next dihedral
-            phases = [0, 0, 0, 0]
-            force_constants = [0, 0, 0, 0]
+    for (atom1, atom2, atom3, atom4), (phases, force_constants) in terms.items():
+        phases_data = " ".join(f"{phase:.0f}" for phase in phases)
+        force_constants_data = " ".join(f"{constant:.3f}" for constant in force_constants)
+        table.append(f'AmbTrs "{atom1}" "{atom2}" '
+                     f'"{atom3}" "{atom4}"    {phases_data}'
+                     f'    {force_constants_data}    1.0\n')
 
     return sorted(table)
 
