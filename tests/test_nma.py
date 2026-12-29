@@ -224,6 +224,27 @@ class OniomTest(NMATestCase):
         text = self.convert("high_level_mask=:1,2")
         self.assertEqual(self.parse_dihedrals(text), self.expected_dihedrals(SOLUTE))
 
+    def test_dihedrals_of_partial_selections(self):
+        # Some dihedrals include both selected and unselected atoms (issue #9)
+        for mask, selected in (("@1-8", set(range(8))),
+                               ("@1-9,11,12", SOLUTE - {9})):
+            with self.subTest(mask=mask):
+                text = self.convert(f"mask={mask}", f"high_level_mask={mask}")
+                self.assertEqual(self.parse_dihedrals(text),
+                                 self.expected_dihedrals(selected))
+
+    def test_last_dihedral_can_be_proper(self):
+        # The last dihedral in the NMA topology is an improper (issue #9)
+        parm = pmd.load_file(str(EXAMPLE / "NMA.prmtop"), str(EXAMPLE / "NMA.inpcrd"))
+        parm.strip(":WAT")
+        parm.dihedrals[-1].delete()
+        del parm.dihedrals[-1]
+        parm.remake_parm()
+        parm.save(str(self.dir / "proper.prmtop"))
+        parm.save(str(self.dir / "proper.inpcrd"))
+        text = self.convert(top="proper.prmtop", crd="proper.inpcrd")
+        self.assertEqual(self.parse_dihedrals(text), self.expected_dihedrals(SOLUTE))
+
     def test_bottom_file_is_appended(self):
         text = self.convert("mask=:1,2", "high_level_mask=:1,2")
         self.assertTrue(text.endswith(BOTTOM + "\n" * 5))
@@ -335,33 +356,6 @@ class FramesAndFilesTest(NMATestCase):
 
 class KnownBugsTest(NMATestCase):
     """Correct behaviour for open issues; see the note at the top of the file"""
-
-    def check_dihedrals(self, mask, selected):
-        text = self.convert(f"mask={mask}", f"high_level_mask={mask}")
-        found, expected = self.parse_dihedrals(text), self.expected_dihedrals(selected)
-        return found, expected
-
-    @unittest.expectedFailure
-    def test_issue_9_no_missing_dihedrals(self):
-        found, expected = self.check_dihedrals("@1-8", set(range(8)))
-        self.assertEqual(found.keys(), expected.keys())
-
-    @unittest.expectedFailure
-    def test_issue_9_no_wrong_force_constants(self):
-        found, expected = self.check_dihedrals("@1-9,11,12", SOLUTE - {9})
-        self.assertEqual(found, {key: expected[key] for key in found})
-
-    @unittest.expectedFailure
-    def test_issue_9_last_dihedral_can_be_proper(self):
-        parm = pmd.load_file(str(EXAMPLE / "NMA.prmtop"), str(EXAMPLE / "NMA.inpcrd"))
-        parm.strip(":WAT")
-        parm.dihedrals[-1].delete()
-        del parm.dihedrals[-1]
-        parm.remake_parm()
-        parm.save(str(self.dir / "proper.prmtop"))
-        parm.save(str(self.dir / "proper.inpcrd"))
-        text = self.convert(top="proper.prmtop", crd="proper.inpcrd")
-        self.assertEqual(self.parse_dihedrals(text), self.expected_dihedrals(SOLUTE))
 
     @unittest.expectedFailure
     def test_issue_2_water_search_finishes(self):
