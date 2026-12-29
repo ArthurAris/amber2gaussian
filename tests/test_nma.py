@@ -6,6 +6,7 @@ directly from ParmEd rather than with saved output files.
 Tests marked with expectedFailure describe the correct behaviour for bugs that
 are still open. Remove the decorator when fixing the corresponding issue.
 """
+import os
 import re
 import shutil
 import subprocess
@@ -397,6 +398,30 @@ class FramesAndFilesTest(NMATestCase):
         self.assertTrue((self.dir / "amber2gaussian.oniom.0.gjf").is_file())
         log = (self.dir / "amber2gaussian.log").read_text()
         self.assertEqual(log.count("NMA.prmtop NMA.inpcrd job.in"), 2)
+
+
+@unittest.skipIf(os.name == "nt", "Windows doesn't use the first line of the script")
+class CommandTest(NMATestCase):
+    """Runs amber2gaussian.py as a command found in $PATH, as in the README"""
+
+    def run_command(self, *args):
+        # The active environment comes first, as with conda
+        path = os.pathsep.join([str(Path(sys.executable).parent), str(ROOT), os.environ["PATH"]])
+        return subprocess.run(["/usr/bin/env", "amber2gaussian.py", *args], cwd=self.dir,
+                              env={**os.environ, "PATH": path}, capture_output=True,
+                              text=True, timeout=TIMEOUT)
+
+    def test_run_from_path(self):
+        self.write_input("mask=:1,2")
+        result = self.run_command("NMA.prmtop", "NMA.inpcrd", "job.in")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((self.dir / "amber2gaussian.oniom.0.gjf").is_file())
+
+    def test_help_gives_the_default_output_name(self):
+        result = subprocess.run([sys.executable, str(SCRIPT), "-h"], capture_output=True,
+                                text=True, timeout=TIMEOUT)
+        self.assertIn("amber2gaussian.<jobtype>.<frame>.gjf", result.stdout)
+        self.assertNotIn("<topfile>", result.stdout)
 
 
 class InputParsingTest(NMATestCase):

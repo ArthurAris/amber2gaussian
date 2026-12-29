@@ -1,4 +1,4 @@
-#!/usr/bin/python3
+#!/usr/bin/env python3
 """ 
     Converts AMBER NetCDF files into Gaussian inputs. 
     Written by Mariano Curti, Institut Català d'Investigació Química.
@@ -27,8 +27,8 @@ def parse_args():
     parser.add_argument('coordfile', help='AMBER NetCDF trajectory or restart file')
     parser.add_argument('inputfile', help='Input file')
     parser.add_argument('-o', '--output', help='Output Gaussian job filename. \
-                         It is saved as amber2gaussian.<jobtype>.<frame>.gjf. \
-                         Default: <topfile>.<jobtype>.<frame>.gjf')
+                         It is saved as <output>.<jobtype>.<frame>.gjf. \
+                         Default: amber2gaussian.<jobtype>.<frame>.gjf')
     parser.add_argument('-p', '--param_file', help='External file containing the MM parameters.')
     parser.add_argument('-f', '--frames', type=int, help='Maximum number of frames to process.')
     args = parser.parse_args()
@@ -633,7 +633,6 @@ def main():
     args = parse_args()
 
     if args.output is None:
-        # Default output file uses topfile name (but current path)
         args.output = "amber2gaussian"
 
     options = parse_input_file(args.inputfile, args.param_file)
